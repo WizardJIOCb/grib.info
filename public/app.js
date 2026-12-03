@@ -5,6 +5,9 @@
   const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const categories = [{id:'all',label:'Всё'},{id:'soma',label:'Сома'},{id:'dry',label:'Сушёные грибы'},{id:'mycelium',label:'Зерномицелий'},{id:'natural',label:'Мёд и другое'},{id:'capsules',label:'Капсулы и экстракты'},{id:'care',label:'Уход'},{id:'archive',label:'По запросу'}];
   let products = [], category = 'all', cart = [], toastTimer;
+  const showAllButton = $('[data-show-all]');
+  const featuredIds = (showAllButton?.dataset.showAll || '').split(' ').filter(Boolean);
+  let showFullCatalog = false;
   const productDialog = $('#product-dialog'), cartDialog = $('#cart-dialog');
   const art = type => {
     const mushroom = '<path d="M30 92C30 51 59 29 90 29s60 22 60 63H30Z"/><path d="M75 92h30l9 59H66Z"/><path d="M54 72c11-15 24-22 36-22M119 62h1M59 123c-10 4-15 10-17 17M124 130c12-3 20 0 24 8"/>';
@@ -20,14 +23,18 @@
   function priceMarkup(p,v){return (v.price===null?'По запросу':money(v.price))+`<small>${v.price===null?'Цена и фасовка уточняются':'за выбранную фасовку'}</small>`+(v.priceNote?`<small class="price-discrepancy">${esc(v.priceNote)}</small>`:'');}
   function renderCatalog() {
     const q=$('#search').value.toLocaleLowerCase('ru').trim();
-    const visible=products.filter(p=>(category==='all'||p.category===category)&&(!q||`${p.name} ${p.description} ${p.tags||''}`.toLocaleLowerCase('ru').includes(q)));
+    const showSelection = featuredIds.length > 0 && !showFullCatalog && category === 'all' && !q;
+    const visible = showSelection
+      ? featuredIds.map(id => products.find(product => product.id === id)).filter(Boolean)
+      : products.filter(p=>(category==='all'||p.category===category)&&(!q||`${p.name} ${p.description} ${p.tags||''}`.toLocaleLowerCase('ru').includes(q)));
+    if (showAllButton) showAllButton.hidden = !showSelection;
     $('#products').innerHTML=visible.map(p=>{
       const v=p.variants[0];
       return `<article class="product-card" data-product="${esc(p.id)}"><div class="product-art${p.image?' is-photo':''}${p.imageFit==='contain'?' is-packshot':''}" style="--art-bg:${p.color};--art-ink:${p.ink}">${p.image?`<img loading="lazy" src="${esc(p.image)}" alt="${esc(p.imageAlt||p.name)}" width="640" height="480">`:art(p.art)}<span class="art-number">${esc(p.code)}</span><span class="art-word">${p.image?esc(p.imageLabel||'Из канала'):esc(p.artLabel)}</span></div><div class="product-body"><p class="product-tag">${esc(p.label)}</p><h3>${esc(p.name)}</h3><p class="product-desc">${esc(p.description)}</p><button class="detail-link" data-details="${esc(p.id)}" aria-label="Подробнее: ${esc(p.name)}">Подробнее ↗</button><label class="variant-label">Фасовка<select aria-label="Фасовка: ${esc(p.name)}" data-variant="${esc(p.id)}">${p.variants.map((v,i)=>`<option value="${i}">${esc(v.label)}</option>`).join('')}</select></label><div class="product-bottom"><p class="product-price" data-price="${esc(p.id)}">${priceMarkup(p,v)}</p><button class="button primary add-cart" data-add="${esc(p.id)}">${v.price===null?'В запрос':'В корзину'} <span aria-hidden="true">+</span></button></div></div></article>`;
     }).join('');
     $('#products').setAttribute('aria-busy','false'); $('#catalog-empty').hidden=visible.length>0; $('#result-count').textContent=`${visible.length} из ${products.length} продуктов`;
   }
-  function renderFilters(){ $('.filters').innerHTML=categories.map(c=>`<button class="filter" data-category="${c.id}" aria-pressed="${category===c.id}">${c.label}</button>`).join('');}
+  function renderFilters(){ $('.filters').innerHTML=categories.map(c=>`<button class="filter" data-category="${c.id}" aria-pressed="${category===c.id && (c.id!=='all'||!featuredIds.length||showFullCatalog)}">${c.label}</button>`).join('');}
   function add(id,variant){const p=products.find(x=>x.id===id); if(!p||!p.variants[variant])return; const row=cart.find(r=>r.id===id&&r.variant===variant); if(row){if(row.qty>=99){notify('Максимум 99 упаковок одного продукта');return;}row.qty++;}else{if(cart.length>=30){notify('Для большого заказа свяжитесь с продавцом напрямую');return;}cart.push({id,variant,qty:1});}saveCart();notify(`${p.name} добавлен в корзину`);}
   function orderText(){
     const lines=['Здравствуйте! Хочу оформить заказ в grib.info:',''];let total=0,unknown=false;
@@ -54,7 +61,18 @@
   }
   document.addEventListener('click',e=>{
     const el=e.target.closest('button,a');if(!el)return;
-    if(el.hasAttribute('data-category')){category=el.dataset.category;renderFilters();renderCatalog();}
+    if(el.hasAttribute('data-category')){
+      category=el.dataset.category;
+      showFullCatalog=true;
+      if(el.classList.contains('preview-category')) $('#search').value='';
+      renderFilters();renderCatalog();
+    }
+    if(el===showAllButton){
+      showFullCatalog=true;
+      renderFilters();renderCatalog();
+      $('#search').focus({preventScroll:true});
+      $('#catalog').scrollIntoView();
+    }
     if(el.hasAttribute('data-add')){const id=el.dataset.add;add(id,Number(document.querySelector(`[data-variant="${id}"]`).value));}
     if(el.hasAttribute('data-details'))showDetails(el.dataset.details);
     if(el.hasAttribute('data-open-cart')){renderCart();cartDialog.showModal();}
@@ -72,7 +90,7 @@
     if(selectedImage&&image){image.src=selectedImage.image;image.alt=selectedImage.alt||p.imageAlt||p.name;}
   });
   $('#search').addEventListener('input',renderCatalog);
-  $('#reset-search').addEventListener('click',()=>{$('#search').value='';category='all';renderFilters();renderCatalog();});
+  $('#reset-search').addEventListener('click',()=>{$('#search').value='';category='all';showFullCatalog=true;renderFilters();renderCatalog();});
   $('#order-city').addEventListener('input',updateOrder);$('#order-comment').addEventListener('input',updateOrder);
   $('#copy-order').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(orderText());notify('Заказ скопирован. Отправьте его продавцу в Telegram.');}catch{$('.order-fallback').open=true;$('#order-text').focus();$('#order-text').select();notify('Выделили заказ. Скопируйте текст вручную.');}});
   [cartDialog,productDialog].forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));
